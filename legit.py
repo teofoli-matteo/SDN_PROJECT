@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 import argparse, csv, os, subprocess, time, re
 
-# \s also matches the non-breaking space some ping versions print before "ms".
 RTT_RE = re.compile(r'time=([\d.]+)\s*ms')
-# ping output is localised ("temps=" in French); force the C locale.
 PING_ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 
 

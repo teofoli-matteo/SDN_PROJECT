@@ -2,12 +2,9 @@
 set -euo pipefail
 
 ONOS_VERSION="${ONOS_VERSION:-2.7-latest}"
-# docker.io/ prefix also works with podman (avoids short-name resolution errors)
 ONOS_IMAGE="${ONOS_IMAGE:-docker.io/onosproject/onos}"
-# The image activates ONOS_APPS at boot via onos-service. Keep the apps the
-# experiment needs; add gui2 if you want the web UI: openflow,fwd,gui2
 ONOS_APPS="${ONOS_APPS:-openflow,fwd}"
-CPU_LIMIT="${CPU_LIMIT:-1.0}"     # cores for ONOS  (try 0.5 if you want it fragile)
+CPU_LIMIT="${CPU_LIMIT:-1.0}"     
 MEM_LIMIT="${MEM_LIMIT:-2g}"
 NAME="onos"
 REST="http://localhost:8181/onos/v1"
@@ -25,7 +22,6 @@ docker run -d --name "$NAME" \
 echo "[start_onos] waiting for the REST API (can take ~30-120s on first boot)..."
 ready=0
 for _ in $(seq 1 60); do
-  # -f is essential: without it curl succeeds on 404/503 and we would start too early
   if curl -sf -u onos:rocks "$REST/devices" >/dev/null 2>&1; then
     ready=1
     break
@@ -48,7 +44,6 @@ except Exception:
     print("")' 2>/dev/null || echo ""
 }
 
-# Safety net for images that do not honour ONOS_APPS.
 for app in openflow fwd; do
   if [ "$(app_state "org.onosproject.$app")" != "ACTIVE" ]; then
     echo "[start_onos] activating org.onosproject.$app via REST"
@@ -57,7 +52,6 @@ for app in openflow fwd; do
   fi
 done
 
-# Never claim success without checking the state.
 active=0
 for _ in $(seq 1 30); do
   active=1

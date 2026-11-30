@@ -15,7 +15,6 @@ from run_experiment import (attacker_port, build, wait_for_control_plane,
 
 
 def clean_all(ctrl):
-    # remove our flows/meters on ANY port (both scripts delete by appId)
     subprocess.run([PY, f"{HERE}/block.py", "--host", ctrl,
                     "--port", "1", "--remove"], check=True)
     subprocess.run([PY, f"{HERE}/ratelimit.py", "--host", ctrl,
@@ -94,8 +93,6 @@ def main():
             print(f"\n=== false-positive control: legitimate burst, threshold {th} ===")
             clean_all(a.controller)
             det = run_detector(a.controller, a.defense, th, a.duration, out, "fp_legitburst")
-            # one established flow, flooded as fast as possible: high data-plane rate,
-            # almost no control-plane load. Should it trigger the detector?
             h2.cmd(f"ping -f -w {a.duration} 10.0.0.1")
             det.wait()
             clean_all(a.controller)

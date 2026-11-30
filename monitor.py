@@ -6,12 +6,6 @@ REST_TIMEOUT_MS = REST_TIMEOUT_S * 1000
 
 
 def container_cpu_usage_u(cnt):
-    """cgroup v2 CPU accounting of the container, in usec.
-
-    `docker stats --no-stream` is CPU averaged since container start on some
-    podman deployments, which makes it useless for sampling. The cgroup counter
-    is exact and works the same for Docker and podman. Returns None if the
-    container or its cgroup cannot be found."""
     try:
         r = subprocess.run(
             ["docker", "inspect", "--format", "{{.State.Pid}}", cnt],
@@ -108,11 +102,11 @@ def main():
     try:
         while end is None or time.monotonic() < end:
             prev_usage, prev_t, cpu = cpu_pct_from_cgroup(a.name, prev_usage, prev_t)
-            s = docker_sample(a.name)   # memory (deltas not needed)
+            s = docker_sample(a.name)   
             rest = rest_latency_ms(url, auth)
             elapsed = round(time.monotonic() - start, 1)
             if cpu is None and s:
-                cpu = s[0]              # fallback (Docker without cgroup v2)
+                cpu = s[0]              
             if cpu is not None and s:
                 w.writerow([f"{time.time():.1f}", a.scenario, a.rep, elapsed,
                             round(float(cpu), 2), mem_to_mb(s[1]), s[2], rest])

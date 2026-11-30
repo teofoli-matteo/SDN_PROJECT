@@ -83,7 +83,6 @@ def _wait_added(o, dev, app, tries=60, delay=0.5):
 
 
 def install(o, dev, port, rate):
-    # reuse an identical leftover meter if there is one, else create
     meter_id = _find_matching_meter(o, dev, rate)
     if meter_id is None:
         meter_id = _create_meter(o, dev, rate)
@@ -104,8 +103,6 @@ def install_forward_only(o, dev, port):
 
 
 def remove(o, dev):
-    # delete only OUR flows (by appId), and only the meters THOSE flows reference
-    # (ids are normalised with _meter_id_decimal: ONOS mixes hex and decimal)
     meter_ids = set()
     n = 0
     for f in o.get(f"/flows/{dev}").get("flows", []):

@@ -6,9 +6,12 @@ APP = "org.saturation.ratelimit"
 PRIORITY = 60000
 
 
-def meter_body(dev, rate):
-    return {"deviceId": dev, "unit": "PKTS_PER_SEC", "burst": False,
+def meter_body(dev, rate, meter_id=None):
+    body = {"deviceId": dev, "unit": "PKTS_PER_SEC", "burst": False,
             "bands": [{"type": "DROP", "rate": int(rate), "burstSize": 0}]}
+    if meter_id is not None:
+        body["id"] = str(meter_id)      
+    return body
 
 
 def flow_body(dev, port, meter_id):
@@ -52,15 +55,30 @@ def _find_matching_meter(o, dev, rate):
     return None
 
 
+def _next_free_meter_id(o, dev):
+    used = set()
+    for m in o.get(f"/meters/{dev}").get("meters", []):
+        if _usable_id(m.get("id")):
+            try:
+                used.add(_meter_id_decimal(m.get("id")))
+            except ValueError:
+                pass
+    i = 1
+    while i in used:
+        i += 1
+    return i
+
+
 def _create_meter(o, dev, rate, settle=12):
+    mid = _next_free_meter_id(o, dev)
     try:
-        o.post(f"/meters/{dev}", meter_body(dev, rate))
+        o.post(f"/meters/{dev}", meter_body(dev, rate, mid))
     except RuntimeError as e:
         print(f"[ratelimit] meter POST returned an error ({e}); reading meters back anyway")
     for _ in range(settle):
-        mid = _find_matching_meter(o, dev, rate)
-        if mid is not None:
-            return mid
+        found = _find_matching_meter(o, dev, rate)
+        if found is not None:
+            return found
         time.sleep(1)
     return None
 

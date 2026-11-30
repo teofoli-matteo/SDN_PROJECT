@@ -35,8 +35,6 @@ def _usable_id(mid):
 
 
 def _meter_id_decimal(mid):
-    """ONOS serialises MeterId with toString() (hex); the REST flow/delete
-    endpoints parse the id as a decimal long."""
     s = str(mid)
     try:
         return int(s, 16)
@@ -45,7 +43,6 @@ def _meter_id_decimal(mid):
 
 
 def _find_matching_meter(o, dev, rate):
-    """A usable meter already carrying exactly this DROP rate, if any."""
     for m in o.get(f"/meters/{dev}").get("meters", []):
         mid = m.get("id")
         if _usable_id(mid) and any(
@@ -56,10 +53,6 @@ def _find_matching_meter(o, dev, rate):
 
 
 def _create_meter(o, dev, rate, settle=12):
-    """POST the meter ONCE, then read the id back from the meter list.
-    ONOS 2.7 answers 201 with an EMPTY body, so the id is never in the POST
-    response. Re-POSTing (the old behaviour) just created duplicate meters and
-    wasted ~15s per call, which also caused the 21s detection outliers."""
     try:
         o.post(f"/meters/{dev}", meter_body(dev, rate))
     except RuntimeError as e:
@@ -73,7 +66,6 @@ def _create_meter(o, dev, rate, settle=12):
 
 
 def _wait_added(o, dev, app, tries=60, delay=0.5):
-    """Wait until OUR flow is actually ADDED on the switch (not PENDING_ADD)."""
     for _ in range(tries):
         for f in o.get(f"/flows/{dev}").get("flows", []):
             if f.get("appId") == app and f.get("state") == "ADDED":
@@ -125,7 +117,7 @@ def remove(o, dev):
                 m += 1
             except Exception as e:
                 print(f"[ratelimit] could not delete meter {meter.get('id')}: {e}")
-    print(f"[ratelimit] removed {n} flow(s) and {m} meter(s) (ours only)")
+    print(f"[ratelimit] removed {n} flows and {m} meters (ours only)")
 
 
 def main():

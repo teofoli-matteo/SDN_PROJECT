@@ -26,7 +26,6 @@ def container_cpu_usage_u(cnt):
 
 
 def cpu_pct_from_cgroup(cnt, prev_usage, prev_t):
-    """Instantaneous CPU % of one core between two cgroup samples, or None."""
     now = time.monotonic()
     usage = container_cpu_usage_u(cnt)
     if usage is None or prev_usage is None or now <= prev_t:

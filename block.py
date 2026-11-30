@@ -15,9 +15,6 @@ def flow_body(device_id, port):
 
 
 def _wait_added(o, dev, app, tries=60, delay=0.5):
-    """Wait until OUR flow is actually ADDED on the switch (not PENDING_ADD).
-    ONOS reports a flow in its store before OVS has programmed it; returning on
-    PENDING_ADD is why the flood sometimes kept saturating the controller."""
     for _ in range(tries):
         for f in o.get(f"/flows/{dev}").get("flows", []):
             if f.get("appId") == app and f.get("state") == "ADDED":
@@ -40,7 +37,7 @@ def remove(o, dev):
         if f.get("appId") == APP:
             o.delete(f"/flows/{dev}/{f['id']}")
             n += 1
-    print(f"[block] removed {n} rule(s)")
+    print(f"[block] removed {n} rules")
 
 
 def main():

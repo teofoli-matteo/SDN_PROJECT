@@ -29,7 +29,6 @@ def attacker_port(h3, s1):
 
 
 def wait_for_control_plane(ctrl, timeout=90):
-    """Wait until ONOS sees the switch and reactive forwarding is active."""
     from onoslib import Onos
     o = Onos(host=ctrl)
     deadline = time.time() + timeout
@@ -50,7 +49,6 @@ def wait_for_control_plane(ctrl, timeout=90):
 
 
 def wait_for_rest_stable(ctrl, timeout=60, threshold_ms=100.0):
-    """Wait for the REST API to settle so the baseline is not polluted by boot."""
     from onoslib import Onos
     o = Onos(host=ctrl)
     calm = 0
@@ -75,9 +73,6 @@ def wait_for_rest_stable(ctrl, timeout=60, threshold_ms=100.0):
 
 
 def wait_for_onos_idle(name="onos", threshold=10.0, timeout=600):
-    """ONOS keeps burning CPU for many minutes after REST and the apps report
-    ready (Karaf/Jetty background init). Sampling the container cgroup, wait
-    until the controller is truly quiet, or the baseline measures the boot."""
     from monitor import container_cpu_usage_u
     prev_u, prev_t = container_cpu_usage_u(name), time.monotonic()
     if prev_u is None:
@@ -104,7 +99,6 @@ def wait_for_onos_idle(name="onos", threshold=10.0, timeout=600):
 
 
 def archive_previous_results():
-    """Move the previous run's CSVs aside instead of silently appending to them."""
     names = ("onos.csv", "legit.csv", "events.csv")
     present = [n for n in names if os.path.exists(os.path.join(RESULTS, n))]
     if not present:
@@ -171,7 +165,7 @@ def stop_obs(mon, legit, duration):
 
 
 def run_steady(h2, h3, s1, name, rate, defense, rep, ctrl, duration):
-    print(f"\n=== {name} rep{rep} (rate={rate}, defense={defense}) ===")
+    print(f"\n {name} rep{rep} (rate={rate}, defense={defense}) ")
     port = attacker_port(h3, s1)
     if defense != "none":
         apply_defense(ctrl, port, defense, rate)
@@ -197,7 +191,7 @@ def run_steady(h2, h3, s1, name, rate, defense, rep, ctrl, duration):
 
 
 def run_transition(h2, h3, s1, name, rate, defense, ctrl, duration, delay, events):
-    print(f"\n=== {name} (rate={rate}, defense={defense} @ {delay}s) ===")
+    print(f"\n {name} (rate={rate}, defense={defense} @ {delay}s) ")
     port = attacker_port(h3, s1)
     mon, legit = start_obs(h2, name, 1, duration)
     try:

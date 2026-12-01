@@ -6,18 +6,11 @@ flooding) against a CPU-limited ONOS controller, with two countermeasures
 applies a mitigation on its own.
 
 
-## Research question
-
-As the Packet-In flooding rate rises against a CPU-limited ONOS controller, at
-what rate does the controller start to degrade, what breaks first (CPU, RAM,
-control-plane responsiveness or the setup of new flows), and how do blocking and
-rate limiting compare at reducing the impact without harming legitimate traffic?
-
 ## Technologies used
 
 | Component | Version / setting |
 |-----------|-------------------|
-| Host OS | Ubuntu 24.04.3 LTS |
+| Host OS | Ubuntu 24.04 (WSL2) |
 | Controller | ONOS 2.7 in Docker (rootless), capped to 1 CPU core / 2 GB RAM |
 | Switch | Open vSwitch 3.3.9, OpenFlow 1.3 |
 | Network emulation | Mininet 2.3.0 |
@@ -26,42 +19,6 @@ rate limiting compare at reducing the impact without harming legitimate traffic?
 
 The CPU cap is the key choice: on one core, ONOS saturates at a few hundred
 packets per second, a rate a single Scapy script can reach.
-
-## Topology
-
-```
-         ONOS (Docker, 1 CPU / 2 GB)
-                |  OpenFlow 1.3 (tcp/6653)
-             [ s1 ]  Open vSwitch
-            /   |   \
-         h1    h2    h3
-      server  client  attacker
-      (port1) (port2) (port3 = s1-eth3)
-```
-
-h1 is the server, h2 the legitimate client we measure (steady ping RTT and
-loss), and h3 the attacker running the Scapy flood.
-
-## Repository layout
-
-| File | Role |
-|------|------|
-| `start_onos.sh` | Launch a CPU-limited ONOS in Docker, activate and verify `openflow` + `fwd`. |
-| `topology.py` | Mininet network (h1/h2/h3 + s1), used for the live demo. |
-| `flood.py` | Scapy attack: random source MAC/IP, one Packet-In per packet. Runs in h3. |
-| `legit.py` | Victim workload in h2: steady ping RTT and loss. |
-| `monitor.py` | Samples ONOS CPU, RAM and REST-API latency to CSV. |
-| `block.py` | Countermeasure 1: DROP everything from the attacker's ingress port. |
-| `ratelimit.py` | Countermeasure 2: cap the attacker's port to N pkt/s with an ONOS meter. |
-| `detector.py` | Autonomous detector: watches per-port rates and triggers a mitigation by itself. |
-| `onoslib.py` | Small ONOS REST helper (standard library only). |
-| `run_experiment.py` | Main driver: waits for ONOS, then runs every scenario and repetition. |
-| `run_newconn.py` | Measures new-flow setup time under attack and with each defense. |
-| `eval_detection.py` | Sweeps detection thresholds and logs the detector's reaction time. |
-| `plot.py` | Builds `summary.csv` and the attack/defense figures. |
-| `plot_detection.py` | Turns `detection.csv` into the detection figure. |
-| `results/` | Generated CSVs and figures from the reference run. |
-| `requirements.txt` | Python dependencies for the driver and plotting. |
 
 ## Requirements
 
@@ -75,56 +32,47 @@ sudo apt install mininet openvswitch-switch python3-pip
 python3 -m pip install -r requirements.txt
 ```
 
-## How to run everything
+## Reproducing the results in the report
 
-### 1. Start ONOS
+These are the exact commands we ran to produce every table and figure in the
+report. Start ONOS once, then run the three measurement steps. Each writes its
+CSVs and figures to `results/`.
+
+### 0. Start ONOS
 
 ```bash
 ./start_onos.sh
 ```
 
-It starts a CPU/RAM-limited ONOS container, activates `openflow` and `fwd`,
-waits for HTTP 200 on `/onos/v1/devices`, and checks both apps are `ACTIVE`.
-Knobs: `CPU_LIMIT` (default 1.0), `MEM_LIMIT` (default 2g), `ONOS_APPS`.
+It starts a CPU/RAM-limited ONOS container (1 core, 2 GB), activates `openflow`
+and `fwd`, waits for HTTP 200 on `/onos/v1/devices`, and checks both apps are
+`ACTIVE`.
 
-### 2. Full experiment (the big test, about 20 minutes)
+### 1. Full attack and defense sweep (about 20 minutes)
 
-Runs baseline, then every attack rate with no defense, with blocking and with
-rate limiting, three times each, plus two mid-attack transition runs.
+Produces **Table 2** and **Figures 2, 3, 4 and 5**.
 
 ```bash
 sudo python3 run_experiment.py --rates 200,500,1000 --duration 40 --reps 3 --trans-rate 1000 --trans-delay 20
-sudo chown -R $USER:$USER results      # the driver writes results/ as root
-python3 plot.py                        # builds summary.csv and the figures
+sudo chown -R $USER:$USER results      
+python3 plot.py                        
 ```
 
-### 3. Smoke test (the small test, about 3 minutes)
+### 2. New-flow setup time
 
-Same chain end to end, but one short run, to check everything works.
-
-```bash
-sudo python3 run_experiment.py --rates 500 --duration 15 --reps 1 --trans-rate 500 --trans-delay 8
-python3 plot.py
-```
-
-### 4. Autonomous detection
-
-Sweeps thresholds against a fixed 500 pkt/s attack; each threshold is attacked
-three times and the detector mitigates on its own.
-
-```bash
-sudo python3 eval_detection.py --rate 500 --defense ratelimit --thresholds 100,200,300,500,800 --reps 3
-python3 plot_detection.py
-```
-
-### 5. New-flow setup time
-
-Measures how long a brand new flow takes to install, at rest, under attack, and
-with each defense. Deletes the client's flow and ARP entry before each probe so
-every measurement pays the full Packet-In path.
+Produces **Table 3** (`results/newconn.csv`).
 
 ```bash
 sudo python3 run_newconn.py --rates 500,1000
+```
+
+### 3. Autonomous detection sweep
+
+Produces **Table 4** and **Figure 6**.
+
+```bash
+sudo python3 eval_detection.py --rate 500 --defense ratelimit --thresholds 100,200,300,500,800 --reps 3
+python3 plot_detection.py              
 ```
 
 
@@ -132,19 +80,16 @@ sudo python3 run_newconn.py --rates 500,1000
 
 Everything the scripts produce lands in `results/`:
 
-| File | Content |
-|------|---------|
-| `results/onos.csv` | Per-sample controller CPU %, RAM, REST latency. |
-| `results/legit.csv` | Per-sample legitimate ping RTT and loss. |
-| `results/events.csv` | Time at which a defense was applied in the transition runs. |
-| `results/detection.csv` | Per-threshold detector runs: triggered, detect/mitigate time, port, rate. |
-| `results/newconn.csv` | New-flow setup time per probe, per scenario. |
-| `results/summary.csv` | Per-scenario means (CPU, RAM, REST latency, RTT, loss). |
-| `results/fig_*.png` | CPU curve and time series, defenses, REST latency, RTT, memory, transition, detection. |
+| File | Content | Used for |
+|------|---------|----------|
+| `results/summary.csv` | Per-scenario means (CPU, RAM, REST latency, RTT, loss) | Table 2 |
+| `results/onos.csv` | Per-sample controller CPU, RAM, REST latency | Figures 2, 3 |
+| `results/legit.csv` | Per-sample legitimate ping RTT and loss | Table 2 |
+| `results/events.csv` | Time a defense was applied in the transition runs | Figure 5 |
+| `results/newconn.csv` | New-flow setup time per probe, per scenario | Table 3 |
+| `results/detection.csv` | Per-threshold detector runs (triggered, times, verified) | Table 4 |
+| `results/fig_*.png` | CPU curve and time series, defenses, transition, detection | Figures 2 to 6 |
 
-The full written analysis, tables and interpretation are in the report
-(`SDN_Report_Group2.docx`). The CSVs and figures in `results/` are the exact
-data that report and the presentation use.
 
 ## Troubleshooting
 

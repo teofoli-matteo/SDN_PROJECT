@@ -5,7 +5,6 @@ flooding) against a CPU-limited ONOS controller, with two countermeasures
 (port blocking and meter-based rate limiting) and an autonomous detector that
 applies a mitigation on its own.
 
-Course: Security of Software Defined Networking.
 
 ## Research question
 
@@ -128,28 +127,6 @@ every measurement pays the full Packet-In path.
 sudo python3 run_newconn.py --rates 500,1000
 ```
 
-### 6. Live demo (manual)
-
-```bash
-sudo python3 topology.py --controller 127.0.0.1
-# in the Mininet CLI (run pingall twice; the first pays the reactive setup):
-#   pingall
-#   pingall
-#   h2 python3 legit.py --server 10.0.0.1 --scenario demo &
-#   h3 python3 flood.py --iface h3-eth0 --dst-ip 10.0.0.1 --rate 500 --duration 120 &
-# in a side terminal, watch the CPU:
-#   sudo python3 monitor.py --name onos --scenario demo
-# then apply a defense (attacker is port 3):
-#   python3 ratelimit.py --port 3 --rate 150 --install     # remove with --remove
-#   python3 block.py --port 3 --install                    # remove with --remove
-```
-
-Teardown:
-
-```bash
-sudo mn -c
-sudo docker rm -f onos
-```
 
 ## Where the results are
 
@@ -178,7 +155,3 @@ data that report and the presentation use.
 | `could not get a meter id` | The switch does not support OF1.3 meters; use the OVS ingress-policing fallback. |
 | 100% loss in `legit.csv` | Localised `ping` output; this version forces `LC_ALL=C`. |
 | Hosts fail to ping after re-running the topology | Restart ONOS (`docker rm -f onos` then `./start_onos.sh`) to clear stale host entries. |
-
-## Authors
-
-Group 2, Security of SDN. Repository: https://github.com/teofoli-matteo/SDN_PROJECT

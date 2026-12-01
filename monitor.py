@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, base64, csv, os, re, subprocess, time, urllib.request
 
 REST_TIMEOUT_S = 5

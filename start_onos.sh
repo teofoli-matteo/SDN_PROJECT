@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 set -euo pipefail
 
 ONOS_VERSION="${ONOS_VERSION:-2.7-latest}"

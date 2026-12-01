@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, csv, os, subprocess, time, re
 
 RTT_RE = re.compile(r'time=([\d.]+)\s*ms')

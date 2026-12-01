@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, time
 from onoslib import Onos
 
@@ -10,7 +9,7 @@ def meter_body(dev, rate, meter_id=None):
     body = {"deviceId": dev, "unit": "PKTS_PER_SEC", "burst": False,
             "bands": [{"type": "DROP", "rate": int(rate), "burstSize": 0}]}
     if meter_id is not None:
-        body["id"] = str(meter_id)      
+        body["id"] = str(meter_id)
     return body
 
 
@@ -97,7 +96,7 @@ def install(o, dev, port, rate):
     if meter_id is None:
         meter_id = _create_meter(o, dev, rate)
     if not meter_id:
-        raise SystemExit("[ratelimit] could not get a meter id -- OVS may not honor "
+        raise SystemExit("[ratelimit] could not get a meter id: OVS may not honor "
                          "OF1.3 meters. Use the OVS ingress-policing fallback (README).")
     print(f"[ratelimit] meter {meter_id} @ {rate} pkt/s on {dev}")
     o.post(f"/flows/{dev}?appId={APP}", flow_body(dev, port, meter_id))
@@ -155,7 +154,7 @@ def main():
         remove(o, dev)
     elif a.no_meter:
         install_forward_only(o, dev, a.port)
-    else:
+    elif a.install:
         install(o, dev, a.port, a.rate)
 
 

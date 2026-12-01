@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, os, subprocess, sys, time
 from mininet.net import Mininet
 from mininet.node import RemoteController, OVSSwitch

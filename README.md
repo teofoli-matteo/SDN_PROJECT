@@ -1,8 +1,8 @@
 # SDN Controller Saturation Attacks (Group 2)
 
 Implementation and analysis of a control-plane saturation attack (Packet-In
-flooding) against a resource-limited ONOS controller, with two countermeasures,
-port blocking and meter-based rate limiting, and an autonomous detector that
+flooding) against a CPU-limited ONOS controller, with two countermeasures
+(port blocking and meter-based rate limiting) and an autonomous detector that
 applies a mitigation on its own.
 
 Course: Security of Software Defined Networking.
@@ -11,183 +11,128 @@ Course: Security of Software Defined Networking.
 
 As the Packet-In flooding rate rises against a CPU-limited ONOS controller, at
 what rate does the controller start to degrade, what breaks first (CPU, RAM,
-control-plane responsiveness or data-plane latency), and how do blocking and
+control-plane responsiveness or the setup of new flows), and how do blocking and
 rate limiting compare at reducing the impact without harming legitimate traffic?
 
-## Threat model
+## Technologies used
 
-An attacker controls one host already inside the network. From it, the attacker
-floods the switch with packets whose source MAC and IP are random and change on
-every packet. The switch has no matching flow rule for any of them, so it sends
-a Packet-In to ONOS for each one. At a high enough rate the controller's CPU
-saturates and it can no longer serve the rest of the network. No link is
-overloaded; only table misses are generated. We study control-plane resource
-exhaustion only.
+| Component | Version / setting |
+|-----------|-------------------|
+| Host OS | Ubuntu 24.04.3 LTS |
+| Controller | ONOS 2.7 in Docker (rootless), capped to 1 CPU core / 2 GB RAM |
+| Switch | Open vSwitch 3.3.9, OpenFlow 1.3 |
+| Network emulation | Mininet 2.3.0 |
+| Attack tool | Scapy 2.5.0 |
+| Language | Python 3.12.3 (stdlib ONOS REST client, pandas + matplotlib for plots) |
+
+The CPU cap is the key choice: on one core, ONOS saturates at a few hundred
+packets per second, a rate a single Scapy script can reach.
 
 ## Topology
 
 ```
-         ONOS (Docker, CPU-limited)
+         ONOS (Docker, 1 CPU / 2 GB)
                 |  OpenFlow 1.3 (tcp/6653)
              [ s1 ]  Open vSwitch
             /   |   \
          h1    h2    h3
       server  client  attacker
-      (port1)  (port2)  (port3 = s1-eth3)
+      (port1) (port2) (port3 = s1-eth3)
 ```
 
-h1 is a server, h2 the legitimate client we measure (steady ping RTT and loss),
-and h3 the attacker running the Scapy flood.
+h1 is the server, h2 the legitimate client we measure (steady ping RTT and
+loss), and h3 the attacker running the Scapy flood.
 
 ## Repository layout
 
 | File | Role |
 |------|------|
-| `start_onos.sh` | Launch a **CPU-limited** ONOS in Docker, activate and **verify** `openflow` + `fwd`. |
-| `topology.py` | Mininet network (h1/h2/h3 + s1), for the live demo. |
-| `flood.py` | Scapy attack: random src MAC/IP → one Packet-In per packet. Runs in h3. |
-| `legit.py` | Victim workload in h2: steady ping RTT + loss. |
-| `monitor.py` | Samples ONOS CPU%, RAM, container memory and REST-API latency to CSV. |
-| `block.py` | Countermeasure 1 — DROP everything from the attacker's ingress port. |
-| `ratelimit.py` | Countermeasure 2 — cap the attacker's port to N pkt/s with an ONOS meter. |
+| `start_onos.sh` | Launch a CPU-limited ONOS in Docker, activate and verify `openflow` + `fwd`. |
+| `topology.py` | Mininet network (h1/h2/h3 + s1), used for the live demo. |
+| `flood.py` | Scapy attack: random source MAC/IP, one Packet-In per packet. Runs in h3. |
+| `legit.py` | Victim workload in h2: steady ping RTT and loss. |
+| `monitor.py` | Samples ONOS CPU, RAM and REST-API latency to CSV. |
+| `block.py` | Countermeasure 1: DROP everything from the attacker's ingress port. |
+| `ratelimit.py` | Countermeasure 2: cap the attacker's port to N pkt/s with an ONOS meter. |
 | `detector.py` | Autonomous detector: watches per-port rates and triggers a mitigation by itself. |
+| `onoslib.py` | Small ONOS REST helper (standard library only). |
+| `run_experiment.py` | Main driver: waits for ONOS, then runs every scenario and repetition. |
+| `run_newconn.py` | Measures new-flow setup time under attack and with each defense. |
 | `eval_detection.py` | Sweeps detection thresholds and logs the detector's reaction time. |
-| `onoslib.py` | Tiny ONOS REST helper (stdlib only). |
-| `run_experiment.py` | Automated driver: waits for ONOS, then runs all scenarios and repetitions. |
 | `plot.py` | Builds `summary.csv` and the attack/defense figures. |
 | `plot_detection.py` | Turns `detection.csv` into the detection figure. |
-| `report/SDN_Report_Group2.docx` | The written report (figures and tables from `results/`). |
-| `requirements.txt` | Python dependencies for the driver/measurement side. |
-| `results/` | Sample run, generated CSVs and figures. |
+| `results/` | Generated CSVs and figures from the reference run. |
+| `requirements.txt` | Python dependencies for the driver and plotting. |
 
 ## Requirements
 
-- Linux host with **root** access for Mininet.
-- **Mininet ≥ 2.3** and **Open vSwitch** (`mn`, `ovs-vsctl`).
-- **Docker** (or podman with the `docker` CLI).
-- **Python 3.9+** and the packages in `requirements.txt`.
+- Linux host with root access (Mininet needs it).
+- Mininet 2.3+ and Open vSwitch (`mn`, `ovs-vsctl`).
+- Docker.
+- Python 3.9+ and the packages in `requirements.txt`.
 
 ```bash
-# Debian/Ubuntu
 sudo apt install mininet openvswitch-switch python3-pip
-# Fedora
-sudo dnf install mininet openvswitch python3-pip
-
 python3 -m pip install -r requirements.txt
 ```
 
-The experiment scripts start `python3` processes inside the Mininet hosts and
-in the monitor. Install the dependencies for the interpreter you use to run
-the driver. A virtualenv also works: `run_experiment.py` propagates
-`sys.executable` to every subprocess (monitor, legitimate client, flood,
-defenses).
+## How to run everything
 
-Two supported setups:
-
-- system Python with Mininet **and** the pip packages installed system-wide;
-- a venv that can see Mininet, e.g.
-  `python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt`,
-  then run `sudo .venv/bin/python run_experiment.py ...` (Mininet still needs root).
-
-## Quick start
+### 1. Start ONOS
 
 ```bash
 ./start_onos.sh
-
-sudo python3 run_experiment.py --rates 200,500,1000 --duration 40 --reps 3
-
-python3 plot.py
 ```
 
-`start_onos.sh`:
+It starts a CPU/RAM-limited ONOS container, activates `openflow` and `fwd`,
+waits for HTTP 200 on `/onos/v1/devices`, and checks both apps are `ACTIVE`.
+Knobs: `CPU_LIMIT` (default 1.0), `MEM_LIMIT` (default 2g), `ONOS_APPS`.
 
-1. starts a CPU/RAM-limited ONOS container (`CPU_LIMIT=1.0`, `MEM_LIMIT=2g`),
-2. activates `openflow` and `fwd` at boot through `ONOS_APPS`,
-3. waits for **HTTP 200** on `/onos/v1/devices` (a 404/503 is not "ready"),
-4. verifies through the REST API that both applications are `ACTIVE`,
-5. exits non-zero with the container logs if ONOS is not usable.
+### 2. Full experiment (the big test, about 20 minutes)
 
-Useful variants:
+Runs baseline, then every attack rate with no defense, with blocking and with
+rate limiting, three times each, plus two mid-attack transition runs.
 
 ```bash
-CPU_LIMIT=0.5 ./start_onos.sh                  # more fragile controller
-ONOS_APPS=openflow,fwd,gui2 ./start_onos.sh    # keep the web UI
-ONOS_IMAGE=docker.io/onosproject/onos ./start_onos.sh   # podman short-name workaround
+sudo python3 run_experiment.py --rates 200,500,1000 --duration 40 --reps 3 --trans-rate 1000 --trans-delay 20
+sudo chown -R $USER:$USER results      # the driver writes results/ as root
+python3 plot.py                        # builds summary.csv and the figures
 ```
 
-`run_experiment.py` refuses to start silently: it waits until ONOS sees the
-switch, `org.onosproject.fwd` is `ACTIVE`, and the REST latency has settled,
-and it stops if the flood or a defense script fails. Results from a previous
-run are moved to `results/previous-<timestamp>/`; use `--append` to append
-instead. The driver runs `sudo`, so it writes `results/` as root; run
-`sudo chown -R $USER:$USER results` before plotting if needed.
+### 3. Smoke test (the small test, about 3 minutes)
 
-### Smoke test (about 3 minutes)
-
-A short run checks the whole chain without waiting for the full sweep:
+Same chain end to end, but one short run, to check everything works.
 
 ```bash
 sudo python3 run_experiment.py --rates 500 --duration 15 --reps 1 --trans-rate 500 --trans-delay 8
 python3 plot.py
 ```
 
-## Reproducing the results (the real experiment)
+### 4. Autonomous detection
 
-`run_experiment.py` builds the Mininet network itself and runs every scenario:
-baseline, then each attack rate with no defense, with blocking, and with rate
-limiting. Defenses are applied from the start of each run so the average is a
-clean defended state, each scenario is repeated three times, and two transition
-runs apply the defense mid-attack for the time-series figure. The full run
-takes about 20 minutes.
+Sweeps thresholds against a fixed 500 pkt/s attack; each threshold is attacked
+three times and the detector mitigates on its own.
 
 ```bash
-sudo python3 run_experiment.py --rates 200,500,1000 --duration 40 --reps 3 \
-     --controller 127.0.0.1 --trans-rate 1000 --trans-delay 20
-sudo chown -R $USER:$USER results      # run_experiment writes as root; take the files back
-python3 plot.py
-```
-
-## Autonomous detection
-
-`eval_detection.py` sweeps a set of thresholds against a fixed attack. For each
-threshold it runs the attack and the detector together; the detector watches
-per-port rates over a sliding window, and when a port crosses the threshold it
-installs a mitigation and logs how long it took.
-
-```bash
-sudo python3 eval_detection.py --controller 127.0.0.1 --rate 500 --defense ratelimit --thresholds 100,200,300,500,800 --reps 3
+sudo python3 eval_detection.py --rate 500 --defense ratelimit --thresholds 100,200,300,500,800 --reps 3
 python3 plot_detection.py
 ```
 
-Each threshold is attacked `--reps` times; the plot averages the runs per
-threshold and marks a threshold as detected when at least half the runs
-triggered. After the sweep, `--fp-check` adds a control run with no attack at
-all: a legitimate `ping -f` burst on the client host, to see whether the
-detector can be lured into mitigating a well-behaved host (it can — see
-Results).
+### 5. New-flow setup time
 
-To watch the detector react live instead, run it on its own and then start an
-attack; the mitigation fires without any manual action:
+Measures how long a brand new flow takes to install, at rest, under attack, and
+with each defense. Deletes the client's flow and ARP entry before each probe so
+every measurement pays the full Packet-In path.
 
 ```bash
-python3 detector.py --defense ratelimit --threshold 300
-# then, inside the Mininet CLI:
-#   h3 python3 flood.py --iface h3-eth0 --dst-ip 10.0.0.1 --rate 500 --duration 120 &
+sudo python3 run_newconn.py --rates 500,1000
 ```
 
-Caveat: the rate the detector compares to the threshold is a time average over
-its window (at least 6 s of a 10 s window), so while the attack ramps up the
-averaged rate understates the instantaneous attack rate, and the logged
-reaction time includes this window warm-up. The floor of a few seconds is set
-by how often ONOS refreshes its port statistics plus that averaging window.
-
-## Live demo (manual)
-
-Start ONOS as above, then the network, and drive the attack and defenses by hand.
+### 6. Live demo (manual)
 
 ```bash
 sudo python3 topology.py --controller 127.0.0.1
-# in the Mininet CLI (run pingall twice; the first run pays the reactive flow setup):
+# in the Mininet CLI (run pingall twice; the first pays the reactive setup):
 #   pingall
 #   pingall
 #   h2 python3 legit.py --server 10.0.0.1 --scenario demo &
@@ -195,8 +140,8 @@ sudo python3 topology.py --controller 127.0.0.1
 # in a side terminal, watch the CPU:
 #   sudo python3 monitor.py --name onos --scenario demo
 # then apply a defense (attacker is port 3):
-#   python3 ratelimit.py --port 3 --rate 150 --install     # /  --remove
-#   python3 block.py --port 3 --install                    # /  --remove
+#   python3 ratelimit.py --port 3 --rate 150 --install     # remove with --remove
+#   python3 block.py --port 3 --install                    # remove with --remove
 ```
 
 Teardown:
@@ -206,186 +151,33 @@ sudo mn -c
 sudo docker rm -f onos
 ```
 
-## Countermeasures
+## Where the results are
 
-- **Blocking** installs a high-priority DROP flow matching the attacker's
-  ingress port, via the ONOS REST API (application id
-  `org.saturation.block`). It removes the attack entirely, including any
-  legitimate traffic that would share that port.
-- **Rate limiting** creates an ONOS meter (`PKTS_PER_SEC`) and a flow matching
-  the attacker's ingress port that applies the meter and then outputs `NORMAL`.
-  The attacker keeps sending, but the controller only sees the allowed rate.
-  Note that the `NORMAL` output also keeps the allowed packets entirely in the
-  datapath, which is part of why the metered runs sit so close to the baseline.
-
-Both scripts verify that the flow is visible in ONOS after installation and
-raise an error otherwise. `run_experiment.py` removes the flows/meters between
-scenarios.
-
-### Fallback if the switch does not honour meters
-
-`ratelimit.py` exits with an explicit message if ONOS/OVS cannot allocate a
-meter. You can cap the attacker port in OVS instead. `ingress_policing_rate`
-is in **kbit/s**, so for 1500-byte frames:
-
-```bash
-# ~1000 pkt/s -> 1000 * 1500 * 8 / 1000 = 12000 kbit/s
-sudo ovs-vsctl set interface s1-eth3 ingress_policing_rate=12000
-sudo ovs-vsctl set interface s1-eth3 ingress_policing_burst=0
-
-# remove the cap
-sudo ovs-vsctl set interface s1-eth3 ingress_policing_rate=0
-```
-
-This fallback is coarser than an ONOS meter and is not automated by the driver.
-
-## Result files
+Everything the scripts produce lands in `results/`:
 
 | File | Content |
 |------|---------|
-| `results/onos.csv` | `ts,scenario,rep,elapsed,cpu_pct,mem_mb,mem_pct,rest_ms` |
-| `results/legit.csv` | `ts,scenario,rep,elapsed,steady_rtt_ms,loss` |
-| `results/events.csv` | Time (s) at which a defense was applied mid-attack (the nominal delay). |
+| `results/onos.csv` | Per-sample controller CPU %, RAM, REST latency. |
+| `results/legit.csv` | Per-sample legitimate ping RTT and loss. |
+| `results/events.csv` | Time at which a defense was applied in the transition runs. |
 | `results/detection.csv` | Per-threshold detector runs: triggered, detect/mitigate time, port, rate. |
+| `results/newconn.csv` | New-flow setup time per probe, per scenario. |
 | `results/summary.csv` | Per-scenario means (CPU, RAM, REST latency, RTT, loss). |
-| `results/fig_*.png` | CPU curve/time series, defenses, REST latency, RTT, memory, transition, detection. |
+| `results/fig_*.png` | CPU curve and time series, defenses, REST latency, RTT, memory, transition, detection. |
 
-`monitor.py` samples the container CPU from its **cgroup v2 counter**
-(`usage_usec`), exact on both Docker and podman; memory still comes from
-`docker stats`. On some podman deployments `docker stats --no-stream` reports
-CPU averaged over the container's whole lifetime, which would freeze every
-scenario near the boot average — the cgroup counter is the reason sampling
-works there (with a `docker stats` fallback if the cgroup is unavailable).
-`legit.py` sends one ping per second. Both use `time.monotonic()` for
-`elapsed`, so an NTP step cannot create negative or duplicated time values.
-The raw flood output of each scenario is kept in
-`results/flood_<scenario>_rep<N>.log`.
-
-> **ONOS burn-in:** ONOS keeps burning CPU for many minutes after its REST API
-> and applications report ready (Karaf/Jetty background init). Starting a
-> sweep on a freshly booted controller measures the boot, not the attack:
-> `run_experiment.py` waits for ONOS to become genuinely idle (cgroup CPU below
-> 10%, twice in a row) before the sweep; `--no-settle` skips that wait.
-
-> **Docker vs podman:** Docker's `docker stats` reports CPU % relative to one
-> core (100 % = 1 core), which is what the sample results use. Podman reports
-> CPU % relative to **all host cores**; multiply its value by `nproc` to compare
-> with Docker (and keep the same `CPU_LIMIT`). The REST latency, RTT and loss
-> columns are unaffected.
-
-## Measurements and interpretation
-
-- The attack generates a Packet-In per packet because the source MAC/IP is
-  random; `fwd` installs a new reactive flow each time.
-- `legit.py` pings h1 from h2. Once the flow is established, the RTT stays low
-  even when the controller is saturated (the data plane is separate); what
-  degrades is the control plane: CPU, REST latency and the ability to install
-  new flows. The victim's ping is primed once before each scenario, so the
-  steady RTT measures the **established** flow, and a saturated controller
-  mainly hurts traffic that needs *new* flows.
-- `monitor.py` reads CPU and memory with `docker stats`, so it measures the
-  container as limited by `CPU_LIMIT`/`MEM_LIMIT`.
-- The expected qualitative result: CPU grows with the attack rate until
-  saturation (~100 % of one core); blocking removes the load, rate-limiting
-  bounds it while keeping the attacker's packets flowing.
-- REST latency barely moves under load (ONOS serves it on separate threads), so
-  we rely mostly on CPU, RAM and ping.
-- Pure-Python Scapy tops out around 1 to 2k pkt/s; for higher rates use hping3.
+The full written analysis, tables and interpretation are in the report
+(`SDN_Report_Group2.docx`). The CSVs and figures in `results/` are the exact
+data that report and the presentation use.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| `*** Mininet must run as root` | Run `run_experiment.py`/`topology.py` with `sudo`. |
-| `No OpenFlow device yet` | ONOS is not ready, the switch is not connected, or `fwd` is not `ACTIVE`. Re-run `./start_onos.sh` and check its output. |
-| `REST API not ready after 180s` | Slow first boot or port conflict. `docker logs onos \| tail -80`. |
-| ONOS container fails with `short-name resolution` | podman: use `ONOS_IMAGE=docker.io/onosproject/onos ./start_onos.sh`. |
-| 100 % loss in `legit.csv` | `ping` output is localised; this version forces `LC_ALL=C`. If it reappears, check the `ping` binary. |
-| `could not get a meter id` | The switch does not support OF1.3 meters; use the OVS ingress-policing fallback above. |
-| `fwd state=INSTALLED` | The app is installed but not active; `start_onos.sh` now waits and retries. |
-| Hosts fail to ping after re-running the topology | Restart ONOS (`docker rm -f onos` then `./start_onos.sh`): stale host entries from a previous topology otherwise confuse the controller. |
-
-## Results
-
-Means over three repetitions (detection: three runs per threshold). Dataset
-collected 2026-11-23 with the merged pipeline, Fedora 45 host, podman 6.2
-rootful container (`--cpus=1.0 --memory=2g`), Open vSwitch 4.0.0,
-ONOS 2.7.1, Mininet 2.3.1. Controller CPU is sampled from the container's
-cgroup v2 counter.
-
-| Scenario | ONOS CPU % | RAM (MB) | REST latency (ms) | Legit ping (ms) | Loss % |
-|----------|-----------:|---------:|------------------:|----------------:|-------:|
-| baseline      |   2.7 | 944 |  5.6 | 0.08 | 0.0 |
-| attack 200    |  62.2 | 948 | 14.3 | 0.08 | 0.0 |
-| attack 500    |  92.2 | 880 | 33.7 | 0.08 | 0.0 |
-| attack 1000   |  94.9 | 892 | 52.4 | 0.26 | 0.0 |
-| block 200     |  57.9 | 947 | 10.4 | 0.08 | 0.0 |
-| block 500     |  22.3 | 889 |  7.0 | 0.08 | 0.0 |
-| block 1000    |  55.1 | 895 | 11.0 | 0.07 | 0.0 |
-| ratelimit 200 |   2.6 | 890 |  5.4 | 0.08 | 0.0 |
-| ratelimit 500 |   2.6 | 886 |  5.2 | 0.08 | 0.0 |
-| ratelimit 1000|   2.1 | 898 |  4.6 | 0.06 | 0.0 |
-
-The control-plane CPU is what saturates: from 2.7% at rest to 62.2% and 92.2%
-at 200 and 500 pkt/s, and full saturation at 94.9% of its single-core quota at
-1000 pkt/s. The load is not purely per-packet: ONOS learns a new "host" per
-spoofed source MAC, so the cost compounds during a run (the 200 pkt/s curve
-climbs from ~40% to ~100% within the 40 s window). RAM stays near 900 MB in
-every scenario on this ONOS build, with no trend, so memory is not the
-bottleneck. The REST latency follows the CPU: 5.6 ms at rest against 52.4 ms
-(~9x) at saturation — measurable degradation, but the endpoint stays alive.
-The established legitimate ping stays sub-millisecond with zero loss in every
-scenario (0.26 ms worst case at full saturation); what a Packet-In flood
-breaks is the installation of *new* flows, which is exactly what it denies.
-
-**Both defenses restore the controller to its baseline in steady state.**
-Rate limiting holds 2.1–2.6% CPU at every attack rate: the meter caps what
-reaches the controller, and the `NORMAL` output keeps even the allowed packets
-in the datapath. The block window-averages are again inflated by the
-protocol's back-to-back order: each block run starts ~3 s after the previous
-attack run ended, while ONOS is still flushing the reactive state (learned
-hosts and short-lived flows) that the attack installed. On this ONOS build the
-flush tail is long enough to dominate a 40 s window — `block1000` runs open at
-~100% CPU and decay to ~2% after ~25 s (`fig_cpu_timeseries.png` shows the
-decay). The steady-state level of the DROP rule itself is baseline, matching
-the rate-limited runs.
-
-![CPU vs attack rate](results/fig_cpu_curve.png)
-
-![CPU by defense, per attack rate](results/fig_defense_bars.png)
-
-![Defense applied mid-attack](results/fig_transition.png)
-
-For the autonomous detector against a 500 pkt/s attack, three runs per
-threshold, every reported mitigation verified as actually installed in ONOS
-(`verified=1` in `detection.csv`):
-
-| Threshold (pkt/s) | Detected | Mean time to mitigation (s) |
-|------------------:|:--------:|----------------------------:|
-| 100 | 3/3 | 11.4 |
-| 200 | 3/3 | 13.2 |
-| 300 | 3/3 |  8.3 |
-| 500 | 3/3 | 18.5 |
-| 800 | 0/3 | never |
-
-The reaction floor of ~6 s is the ONOS port-statistics refresh plus the
-detector's averaging window. Two runs also show an ONOS 2.7 quirk: recreating a
-meter right after deleting one can make the POST return no id, and the
-poll-and-retry fallback adds up to ~15 s to those runs (visible as the slow
-100/200/500 runs above; mitigations were verified installed in every run). A
-threshold above the attack rate (800) never triggers, so that attack runs
-unchecked.
-
-The false-positive control (`--fp-check`) matters: a legitimate `ping -f`
-burst — ~16 000 pkt/s of established-flow traffic on one port — **does**
-trigger the detector, because it keys on per-port packet rate rather than
-Packet-In rate. A production detector should watch the switch's Packet-In
-counter (or controller CPU) instead of raw port counters.
-
-![Autonomous detection: reaction vs threshold](results/fig_detection.png)
-
-Other figures in `results/`: `fig_cpu_timeseries.png`, `fig_defense_effectiveness.png`,
-`fig_rest_latency.png`, `fig_ping_health.png`, `fig_memory.png`.
+| `*** Mininet must run as root` | Run the script with `sudo`. |
+| `No OpenFlow device yet` | ONOS not ready, switch not connected, or `fwd` not `ACTIVE`. Re-run `./start_onos.sh`. |
+| `could not get a meter id` | The switch does not support OF1.3 meters; use the OVS ingress-policing fallback. |
+| 100% loss in `legit.csv` | Localised `ping` output; this version forces `LC_ALL=C`. |
+| Hosts fail to ping after re-running the topology | Restart ONOS (`docker rm -f onos` then `./start_onos.sh`) to clear stale host entries. |
 
 ## Authors
 

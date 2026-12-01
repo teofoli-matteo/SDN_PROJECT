@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, random, time
 from scapy.all import Ether, IP, UDP, sendp, RandMAC
 

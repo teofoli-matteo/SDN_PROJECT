@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import json, base64, urllib.request, urllib.error
 
 
@@ -13,7 +12,7 @@ class Onos:
         req = urllib.request.Request(self.base + path, data=data, method=method)
         req.add_header("Authorization", self.auth)
         req.add_header("Accept", "application/json")
-        if data is not None:                       
+        if data is not None:
             req.add_header("Content-Type", "application/json")
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
@@ -31,11 +30,3 @@ class Onos:
         if not devs:
             raise RuntimeError("No OpenFlow device yet -- is Mininet connected to ONOS?")
         return devs[0]["id"]
-
-    def port_rx_packets(self, device_id, port):
-        st = self.get(f"/statistics/ports/{device_id}/{port}")
-        for s in st.get("statistics", []):
-            for p in s.get("ports", []):
-                if str(p.get("port")) == str(port):
-                    return p.get("packetsReceived", 0)
-        return None

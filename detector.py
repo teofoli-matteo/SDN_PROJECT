@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse, csv, os, time, collections
 from onoslib import Onos
 import block, ratelimit
